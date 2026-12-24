@@ -1600,6 +1600,11 @@ textarea::placeholder {
     font-size: 13px;
   }
 }
+@media (max-width: 1400px) {
+  .desktop-nav a svg {
+    display: none;
+  }
+}
 @media (max-width: 1240px) {
   :root {
     --gap: 16px;
@@ -1668,9 +1673,6 @@ textarea::placeholder {
 @media (max-width: 1110px) {
   .header-actions .primary {
     margin-inline-start: 3px;
-  }
-  .desktop-nav a svg {
-    display: none;
   }
   .header-inner {
     height: 65px;
