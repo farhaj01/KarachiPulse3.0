@@ -12,17 +12,19 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { ChartColumn, Waves } from "lucide-react";
-import { average, districts, projects } from "@/data/projects";
+import { average, districts, samples } from "@/data/projects";
 import { drainage, monthly } from "@/data/feed";
 import { useState } from "react";
-import { Progress } from "./ui";
+import { Progress, SampleTag } from "./ui";
 
-const districtData = districts.map((name) => ({
-  name,
-  completion: average(
-    projects.filter((p) => p.district === name).flatMap((p) => p.segments.map((s) => s.progress)),
-  ),
-}));
+const districtData = districts
+  .filter((name) => samples.some((p) => p.district === name))
+  .map((name) => ({
+    name,
+    completion: average(
+      samples.filter((p) => p.district === name).flatMap((p) => p.segments.map((s) => s.progress)),
+    ),
+  }));
 const style = {
   background: "var(--surface)",
   border: "1px solid var(--border)",
@@ -38,7 +40,7 @@ export default function Analytics() {
       <div className="panel-head">
         <h2>
           <ChartColumn className="accent" />
-          City Progress
+          City Progress <SampleTag />
         </h2>
         <div className="segmented">
           {views.map((v) => (

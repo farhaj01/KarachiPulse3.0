@@ -1,6 +1,6 @@
 # Karachi Pulse
 
-A responsive Next.js App Router demonstration of a Karachi civic dashboard. The default map, fonts and images are included. No account or API key is needed.
+A responsive Next.js App Router dashboard for Karachi. It maps the University Road works from published reports, helps residents send a complaint to the right authority and the Mayor, and collects daily Karachi headlines. No account or API key is needed.
 
 ![Karachi Pulse dashboard](docs/overview.webp)
 
@@ -24,26 +24,30 @@ The app uses TypeScript, React, Tailwind CSS, Inter, Plus Jakarta Sans, Lucide, 
 
 ## Try the portal
 
-- **Overview** at `/` shows current simulated metrics, the map, priority projects, district completion, monthly spending and progress, stormwater readiness, and city advisories. The two map buttons marked + and − zoom. Drag to pan, switch between 3D and overhead, and use the target button to reset. Road lines and markers open project details. Zoom in to see individual segment markers.
-- **Projects** at `/projects` searches the ten project areas and twenty segments by name, project code or agency. Each drawer includes progress, a phase timeline, simulated traffic and diversions, an ETA, responsible organizations, and an illustrative before/after slider. Report a problem directly from a segment.
-- **Traffic & News** at `/traffic` provides simulated speeds every 15 seconds, congestion filters and timestamped, category-filtered notices. The header ticker can be paused.
-- **Leadership** at `/leadership` links Sindh programs and KMC milestones to the relevant work zones.
-- **Complaints** at `/complaints` supports ticket ID, keyword, stage, category and severity filters. Choose **Report Issue**, select an area or GPS location, refine the pin, choose severity, enter a description, and optionally attach a JPEG, PNG or WebP up to 8 MB. The demo assigns an authority and generates a Karachi-year tracking ID. Open the ticket or search for the ID to review it. **I see this too** toggles one vote per browser profile.
+- **Overview** at `/` shows the University Road closure, the pipeline deadline, today's headline count, your open reports, the city map, tracked projects and the news.
+- **University Road** at `/university-road` maps both carriageways from Numaish to Safoora. Red dashes are closed, purple carries traffic both ways, amber is open beside construction and green is new and open. Select a stretch or pin for diversions, the builder, the deadline and sources. Tap anywhere else to drop a pin and report a problem there. **Check my trip** lists the works between two landmarks for your direction. Each entry has its own link, such as `/university-road#hassan-nipa`.
+- **Projects** at `/projects` searches all project areas. University Road and the Green Line extension are sourced. The rest are marked Sample and are made up.
+- **Traffic & News** at `/traffic` groups the last seven days of headlines by day, with topic filters, search, a University Road filter, and today's weather and air quality. Speeds for other roads are samples.
+- **Leadership** at `/leadership` lists dated milestones with a link to each report.
+- **Complaints** at `/complaints` lists your reports and some samples. **Report Issue** takes a category, place, severity, description and optional photo. The next screen offers the responsible authority and the Mayor by email, WhatsApp, phone or official form, with the message already written.
 
 ## Files
 
 | Path | Responsibility |
 | --- | --- |
-| `app/` | Root layout, overview, four pre-rendered section routes, loading UI, icon and global styling |
+| `app/` | Root layout, overview, five section routes, the `api/news` route, loading UI, icon and global styling |
 | `components/shell.tsx`, `context.ts` | Navigation, live ticker, theme, state, storage synchronization, dialogs |
 | `components/city-map.tsx`, `map-surface.tsx` | Layer controls, interactive projected lines, markers, MapLibre and fallback |
-| `components/overview.tsx`, `analytics.tsx`, `news.tsx` | Dashboard, charts, tracker and advisories |
+| `components/university-road.tsx`, `corridor-map.tsx` | University Road page, carriageway lines, pins and landmarks |
+| `components/overview.tsx`, `analytics.tsx`, `news.tsx`, `use-news.ts` | Dashboard, charts, tracker, headlines and refresh |
 | `components/sections.tsx`, `inspection.tsx` | Directory, traffic, initiatives and project details |
-| `components/complaints.tsx`, `ui.tsx` | Reporting, GPS, images, tickets, filters and shared controls |
+| `components/complaints.tsx`, `send-report.tsx`, `ui.tsx` | Reporting, sending to authorities, GPS, images, tickets, filters and shared controls |
+| `data/corridor.ts`, `corridor-geometry.ts` | University Road works with sources, and road lines from OpenStreetMap |
+| `data/authorities.ts` | Published contact details and which authority gets which report |
 | `data/projects.ts` | Typed projects and coordinates, derived GeoJSON FeatureCollection named roads |
-| `data/feed.ts` | TrafficProvider interface, simulated samples, notices, monthly data, initiatives and milestones |
-| `data/complaints.ts` | Categories, authority routing, sample tickets, ID generator and validation |
-| `lib/` | Camera projection, map styles and raised corridor polygons |
+| `data/feed.ts` | TrafficProvider interface, sample speeds, monthly data, initiatives and milestones |
+| `data/complaints.ts` | Categories, sample tickets, message text, ID generator and validation |
+| `lib/` | News feeds and sorting, distance along a road, camera projection, map styles |
 | `public/` | Local maps, building GeoJSON, photos, skyline and credits |
 | `scripts/` | Optional map regeneration and responsive screenshot helper |
 | `tests/` | Node unit tests and Playwright browser checks |
@@ -56,13 +60,17 @@ The optional `NEXT_PUBLIC_MAPBOX_TOKEN` in .env.local enables a satellite underl
 
 [The Sindh PPP Unit](https://pppunitsindh.gov.pk/malir-expressway-project/) describes Malir Expressway and Shahrah-e-Bhutto as one route. They are separately switchable western and eastern work packages here. Completion is the arithmetic mean across the segments being displayed. The comparison slider uses conceptual imagery. [Image-generation prompt and assets](public/images/README.md).
 
-## Demo boundaries
+## What is real and what is not
 
-Only the base geography is sourced map data. Program milestones, contractor labels, measurements, budgets, alerts and sample complaints are fictitious examples. Do not rely on these for journeys or official information. No complaint or photo is sent to a public authority. The authority badge is a category lookup, and newly submitted tickets remain at Submitted. The seed records illustrate all four states. No backend credentials are needed.
+- **From published reports:** University Road, the Green Line extension and the milestones. Every entry shows its source and date. Nothing updates these automatically. To change one, edit `data/corridor.ts` or `data/projects.ts`, set `reported` and add the source.
+- **Live:** headlines come from publishers' own RSS feeds, and weather and air quality from [Open-Meteo](https://open-meteo.com/). The server checks them at most every ten minutes. Only headlines and links are shown. Check each publisher's RSS terms, and Open-Meteo's non-commercial limit, before a commercial launch.
+- **Samples:** all other projects, speeds, budgets and complaints. They carry a Sample label or a dashed pin.
 
-The current browser stores tickets, resized photos and votes under `kp-records-v1` and the theme under `kp-theme`. Clearing site data removes them. There is no account, cross-device sync or central database. A storage quota error raises a visible warning. The language menu includes the requested Urdu placeholder. English is the only published translation.
+There is no live traffic speed. That needs a provider with an API key, connected through `TrafficProvider` in `data/feed.ts`.
 
-For a public deployment, replace the traffic provider with verified data and connect a persistent ticket service with authenticated status updates, agency integrations, photo storage, consent, moderation and privacy controls. Keep sensitive ticket details separate from the public feed.
+Reports are never sent by the app. The reader sends them from their own email, phone or the official form, and the app only records which option they opened. We found no public API for sending them automatically. Contact details were checked on 24 December 2026, except the KMC address, because KMC's site could not be opened.
+
+The browser stores tickets, resized photos and votes under `kp-records-v1`, the last headlines under `kp-news-v1` and the theme under `kp-theme`. Clearing site data removes them. There is no account, sync or central database, so residents cannot see each other's reports. A public deployment that shares reports needs a ticket service, photo storage, moderation and privacy controls. English is the only published language.
 
 ## Verification
 
@@ -73,4 +81,4 @@ npm test
 npm run build
 ```
 
-For browser checks, run the development or production server and have Google Chrome installed. Run `npm run test:e2e` in a second terminal. Set PREVIEW_URL to override the default http://127.0.0.1:3000. The test browser uses isolated storage, simulated GPS and a sample photo. No agency receives test data.
+For browser checks, run the development or production server and have Google Chrome installed. Run `npm run test:e2e` in a second terminal. Set PREVIEW_URL to override the default http://localhost:3000. The test browser uses isolated storage, simulated GPS and a sample photo. No agency receives test data.

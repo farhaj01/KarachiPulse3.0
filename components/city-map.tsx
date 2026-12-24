@@ -29,6 +29,8 @@ import {
   completion,
 } from "@/data/projects";
 import { congestion } from "@/data/feed";
+import { laneRoutes, Landmarks, Lanes, SpotPins } from "./corridor-map";
+import { conditions } from "@/data/corridor";
 import { MapSurface } from "./map-surface";
 import { useCity } from "./context";
 
@@ -76,7 +78,7 @@ function mapIcon(p: Project) {
         : HardHat;
 }
 export function CityMap({ initial = "Projects" as Tab }) {
-  const { inspect, complaints, showTicket, traffic } = useCity();
+  const { inspect, complaints, showTicket, showWork, traffic } = useCity();
   const [tab, setTab] = useState<Tab>(initial);
   const [hidden, hide] = useState<string[]>([]);
   const [district, filter] = useState("All districts");
@@ -115,8 +117,14 @@ export function CityMap({ initial = "Projects" as Tab }) {
   const legend = tab === "Traffic" ? flowColors : tab === "Projects" ? colors : issueColors;
   const speed = (p: Project, index: number) =>
     traffic.find((t) => t.id === p.id && t.segment === index)?.speed ?? p.segments[index].speed;
-  const color = (p: Project, i: number) =>
-    tab === "Traffic" ? flowColors[congestion(speed(p, i))] : colors[p.status];
+  const color = (p: Project, i: number) => {
+    const s = speed(p, i);
+    return tab !== "Traffic" || p.id === "BRT-01"
+      ? colors[p.status]
+      : s === null
+        ? "#93a4ba"
+        : flowColors[congestion(s)];
+  };
   const routes = useMemo(
     () =>
       tab === "Complaints"
@@ -124,17 +132,19 @@ export function CityMap({ initial = "Projects" as Tab }) {
         : projects.flatMap((p) => {
             if (hidden.includes(p.id) || (district !== "All districts" && p.district !== district))
               return [];
-            return p.segments.map((s, index) => ({
-              path: s.path,
-              color:
-                tab === "Traffic"
-                  ? flowColors[
-                      congestion(
-                        traffic.find((t) => t.id === p.id && t.segment === index)?.speed ?? s.speed,
-                      )
-                    ]
-                  : colors[p.status],
-            }));
+            if (p.id === "BRT-01") return laneRoutes;
+            return p.segments.map((s, index) => {
+              const speed = traffic.find((t) => t.id === p.id && t.segment === index)?.speed ?? s.speed;
+              return {
+                path: s.path,
+                color:
+                  tab !== "Traffic"
+                    ? colors[p.status]
+                    : speed === null
+                      ? "#93a4ba"
+                      : flowColors[congestion(speed)],
+              };
+            });
           }),
     [hidden, district, tab, traffic],
   );
@@ -268,7 +278,7 @@ export function CityMap({ initial = "Projects" as Tab }) {
                     >
                       {roads.features.map(({ geometry, properties: { project: id, segment: i } }) => {
                         const p = projectById(id);
-                        if (!visible.includes(p)) return null;
+                        if (!visible.includes(p) || id === "BRT-01") return null;
                         const line = geometry.coordinates.map((pt) => project(pt as Point));
                         const points = line.map((pt) => pt.join(",")).join(" ");
                         const stroke = color(p, i),
@@ -315,28 +325,41 @@ export function CityMap({ initial = "Projects" as Tab }) {
                         );
                       })}
                     </svg>
+                    {visible.some((p) => p.id === "BRT-01") && (
+                      <>
+                        <Lanes project={project} camera={camera} select={showWork} />
+                        {close && <Landmarks project={project} camera={camera} />}
+                        {close && <SpotPins project={project} select={showWork} />}
+                      </>
+                    )}
                     {visible.flatMap((p) =>
                       (close ? p.segments : [p.segments[0]]).map((s, i) => {
                         const Icon = mapIcon(p);
                         const point = close ? s.path[Math.floor(s.path.length / 2)] : p.point;
                         const name = close ? s.name : p.name;
-                        const title =
-                          tab === "Traffic"
-                            ? name + " · " + speed(p, i) + " km/h"
-                            : name + " · " + (close ? s.progress : completion(p)) + "%";
+                        const pace = tab === "Traffic" ? speed(p, i) : null;
+                        const done = close ? s.progress : completion(p);
+                        const title = p.report
+                          ? name + " · " + (close ? s.lanes : p.report.progress)
+                          : "Sample: " + name + " · " + (pace === null ? done + "%" : pace + " km/h");
                         const style = { ...coords(point), "--pin": color(p, i) } as CSSProperties;
                         return (
                           <button
                             key={p.id + i}
-                            className={"pin" + (hover === p.id ? " hot" : "")}
+                            className={
+                              "pin" +
+                              (hover === p.id ? " hot" : "") +
+                              (p.report ? "" : " sample") +
+                              (p.id === "BRT-01" && !close ? " raised" : "")
+                            }
                             style={style}
                             aria-label={title}
                             onMouseEnter={() => setHover(p.id)}
                             onMouseLeave={() => setHover("")}
                             onClick={() => inspect(p, close ? i : undefined)}
                           >
-                            {tab === "Traffic" ? (
-                              <strong>{speed(p, i)}</strong>
+                            {pace !== null ? (
+                              <strong>{pace}</strong>
                             ) : (
                               <Icon size={17} strokeWidth={2.5} />
                             )}
@@ -363,14 +386,14 @@ export function CityMap({ initial = "Projects" as Tab }) {
                     .map((t) => (
                       <button
                         key={t.id}
-                        className="pin"
-                        aria-label={t.id + " " + t.category}
+                        className={"pin" + (t.sample ? " sample" : "")}
+                        aria-label={(t.sample ? "Sample " : "Your report ") + t.id + " " + t.category}
                         onClick={() => showTicket(t.id)}
                         style={{ ...coords(t.point), "--pin": issueColors[t.severity] } as CSSProperties}
                       >
                         <MapPin size={17} />
                         <span className="map-tip">
-                          {t.id} · {t.location}
+                          {t.sample ? "Sample" : "Yours"}: {t.category} · {t.location}
                         </span>
                       </button>
                     ))
@@ -397,6 +420,16 @@ export function CityMap({ initial = "Projects" as Tab }) {
               {label}
             </span>
           ))}
+          {tab !== "Complaints" && (
+            <span>
+              <i style={{ background: conditions["Two-way"].color }} />
+              Two-way side
+            </span>
+          )}
+          <span>
+            <i className="dashed" />
+            Sample
+          </span>
         </div>
       </div>
     </section>

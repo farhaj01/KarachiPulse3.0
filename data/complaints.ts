@@ -7,15 +7,12 @@ export const issueTypes = [
   "Streetlight Outage",
   "Debris / Construction Hazard",
   "Traffic Bottleneck",
+  "Unsafe Diversion / Missing Signs",
+  "No Safe Pedestrian Crossing",
+  "Water Pipeline Trench / Leak",
+  "Exposed Cable / Power Hazard",
 ] as const;
 export type IssueType = (typeof issueTypes)[number];
-export const agencies: Record<IssueType, string> = {
-  "Broken Road / Pothole": "Town Municipal Corporation",
-  "Open Manhole / Drainage Blockage": "KW&SC",
-  "Streetlight Outage": "KMC",
-  "Debris / Construction Hazard": "Sindh Solid Waste Management",
-  "Traffic Bottleneck": "Traffic Police",
-};
 export const stages = ["Submitted", "Assigned", "In Progress", "Resolved"] as const;
 export type Stage = (typeof stages)[number];
 export const severities: Severity[] = ["Low", "Moderate", "High"];
@@ -27,7 +24,18 @@ export type Report = {
   severity: Severity;
   photo?: string;
 };
-export type Complaint = Report & { id: string; created: string; status: Stage; votes: number };
+export type Channel = "Email" | "WhatsApp" | "Phone" | "Official form" | "Shared" | "Copied";
+/** A contact the reporter opened. The app cannot see whether the message was then sent. */
+export type Contact = { authority: string; channel: Channel; at: string };
+export type Complaint = Report & {
+  id: string;
+  created: string;
+  status: Stage;
+  votes: number;
+  contacts?: Contact[];
+  /** Fictitious example shipped with the app. */
+  sample?: true;
+};
 export type Records = { tickets: Complaint[]; voted: string[] };
 function sample(
   code: number,
@@ -48,20 +56,11 @@ function sample(
     severity,
     status,
     votes,
+    sample: true,
     created: new Date(Date.UTC(2026, 11, 20 - (1048 - code), 9, code % 60)).toISOString(),
   };
 }
 export const samples: Complaint[] = [
-  sample(
-    1048,
-    0,
-    "University Road",
-    [67.097, 24.918],
-    "Deep pothole beside the bus stop on the NIPA approach.",
-    "High",
-    "Submitted",
-    18,
-  ),
   sample(
     1047,
     1,
@@ -91,16 +90,6 @@ export const samples: Complaint[] = [
     "Moderate",
     "Assigned",
     8,
-  ),
-  sample(
-    1044,
-    4,
-    "Hasan Square",
-    [67.073, 24.901],
-    "Bus pickup queue blocks the left turn during the evening rush.",
-    "High",
-    "In Progress",
-    23,
   ),
   sample(
     1043,
@@ -230,9 +219,48 @@ export function readRecords(value: string | null): Records {
         t.point.length === 2 &&
         t.point.every(Number.isFinite) &&
         Number.isFinite(Date.parse(t.created)) &&
+        (t.contacts === undefined ||
+          (Array.isArray(t.contacts) &&
+            t.contacts.every(
+              (c) =>
+                typeof c?.authority === "string" &&
+                typeof c.channel === "string" &&
+                Number.isFinite(Date.parse(c.at)),
+            ))) &&
         (!t.photo || /^data:image\/(jpeg|webp|png);base64,/.test(t.photo)),
     )
   )
     throw Error("Invalid local records");
   return record;
+}
+
+/** The message a reporter sends to an authority from their own email or WhatsApp. */
+export function complaintMessage(t: Complaint, to: string) {
+  const [lng, lat] = t.point;
+  const when = new Intl.DateTimeFormat("en-GB", {
+    dateStyle: "long",
+    timeStyle: "short",
+    timeZone: "Asia/Karachi",
+  }).format(new Date(t.created));
+  return {
+    subject: "Complaint " + t.id + ": " + t.category + ", " + t.location,
+    body: [
+      "To: " + to,
+      "",
+      "I am reporting a problem that needs your attention.",
+      "",
+      "Problem: " + t.category,
+      "Severity: " + t.severity,
+      "Location: " + t.location,
+      "Map: https://www.google.com/maps?q=" + lat.toFixed(5) + "," + lng.toFixed(5),
+      "Seen: " + when + " PKT",
+      "",
+      t.description,
+      "",
+      "Please confirm receipt, tell me who is responsible, and give a date for the repair.",
+      "",
+      "My reference: " + t.id,
+      "Name and phone: ",
+    ].join("\n"),
+  };
 }

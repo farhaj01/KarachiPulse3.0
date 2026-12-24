@@ -4,18 +4,23 @@ import {
   Info,
   CircleAlert,
   TrafficCone,
-  Droplets,
   Zap,
-  CalendarDays,
+  CarFront,
+  Siren,
+  CloudSun,
+  Building2,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { useEffect, useRef } from "react";
 import type { Severity } from "@/data/feed";
-export const advisoryIcons = {
-  "Road closures": TrafficCone,
-  Drainage: Droplets,
+import type { Topic } from "@/lib/news";
+export const topicIcons: Record<Topic, typeof Info> = {
+  Traffic: CarFront,
+  Roadworks: TrafficCone,
+  Safety: Siren,
   Utilities: Zap,
-  "City events": CalendarDays,
+  Weather: CloudSun,
+  City: Building2,
 };
 export function Badge({ value }: { value: Severity }) {
   const Icon = value === "Low" ? Info : value === "Moderate" ? AlertTriangle : CircleAlert;
@@ -141,4 +146,19 @@ export function datePKT(date: Date) {
     year: "numeric",
     timeZone: "Asia/Karachi",
   });
+}
+/** Calendar date without a time, such as a report's publication date. */
+export const dayMonth = (date: string) =>
+  new Date(date + "T00:00:00Z").toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+export function SampleTag() {
+  return (
+    <span className="sample-tag" title="Made-up example, not real information">
+      Sample
+    </span>
+  );
 }

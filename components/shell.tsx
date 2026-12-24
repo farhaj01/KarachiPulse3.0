@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Image from "next/image";
 import { useEffect, useState, useRef } from "react";
 import { MotionConfig, motion } from "framer-motion";
@@ -22,32 +22,38 @@ import {
   Check,
   X,
   Menu,
+  TrafficCone,
 } from "lucide-react";
-import { advisories, simulatedTraffic } from "@/data/feed";
-import { projectById, type Project } from "@/data/projects";
+import { simulatedTraffic } from "@/data/feed";
+import type { Project } from "@/data/projects";
+import { stretches, works } from "@/data/corridor";
 import {
   samples,
   ticketId,
   readRecords,
   toggleVote,
   type Records,
+  type Contact,
   type Report,
   type Complaint,
 } from "@/data/complaints";
-import { CityContext } from "./context";
-import { advisoryIcons, timePKT } from "./ui";
+import { CityContext, type ReportStart } from "./context";
+import { topicIcons, timePKT } from "./ui";
+import { useNews } from "./use-news";
+import type { NewsItem } from "@/lib/news";
 import { Inspection } from "./inspection";
 import { ReportForm, Ticket } from "./complaints";
 
 const nav = [
   { href: "/", name: "Overview", Icon: LayoutDashboard },
+  { href: "/university-road", name: "University Road", Icon: TrafficCone },
   { href: "/projects", name: "Projects", Icon: HardHat },
   { href: "/traffic", name: "Traffic & News", Icon: CarFront },
   { href: "/leadership", name: "Leadership", Icon: Landmark },
   { href: "/complaints", name: "Complaints", Icon: MessageSquareWarning },
 ];
 type Overlay =
-  | { kind: "report"; location?: string }
+  | ({ kind: "report" } & ReportStart)
   | { kind: "ticket"; id: string }
   | { kind: "project"; project: Project; segment?: number };
 const key = "kp-records-v1";
@@ -66,33 +72,46 @@ function Time() {
     </span>
   );
 }
-function Ticker({ open, speed }: { open: (p: Project, i: number) => void; speed: number }) {
+const closed = works.filter((w) => w.condition === "Closed");
+function Ticker({ news, showWork }: { news: NewsItem[]; showWork: (id: string) => void }) {
   const [paused, pause] = useState(false);
+  // General city stories stay on the news page. The ticker is for what affects a trip or a day at home.
+  const stories = news.filter((n) => n.topic !== "City").slice(0, 10);
   return (
     <div className="ticker">
       <div className="wrap flex items-center h-full gap-4">
         <span className="live">
-          <Radio size={17} strokeWidth={2.3} /> Live Updates <span className="demo-tag">Demo</span>
+          <Radio size={17} strokeWidth={2.3} /> Latest
         </span>
         <div className="ticker-window">
-          <div className="ticker-scroll" style={{ animationPlayState: paused ? "paused" : undefined }}>
+          <div
+            className="ticker-scroll"
+            style={{
+              animationPlayState: paused ? "paused" : undefined,
+              animationDuration: 20 + 11 * stories.length + "s",
+            }}
+          >
             {[0, 1].map((copy) => (
               <div key={copy} className="ticker-strip" aria-hidden={!!copy}>
-                {advisories.map((a, i) => {
-                  const Icon = advisoryIcons[a.category];
+                {closed.map((w) => (
+                  <button key={w.id} tabIndex={copy ? -1 : 0} onClick={() => showWork(w.id)}>
+                    <TrafficCone size={16} style={{ color: "var(--red)" }} />
+                    University Road: {w.name} closed
+                  </button>
+                ))}
+                {stories.map((n) => {
+                  const Icon = topicIcons[n.topic];
                   return (
-                    <button
+                    <a
+                      key={n.id}
                       tabIndex={copy ? -1 : 0}
-                      key={a.title}
-                      onClick={() => open(projectById(a.project), a.segment)}
+                      href={n.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
                     >
-                      <Icon
-                        size={16}
-                        style={{ color: ["#fbb833", "#40b3ff", "#ff7078", "#1cdca5"][i % 4] }}
-                      />
-                      {a.title}
-                      {i === 0 ? " · " + speed + " km/h" : ""}
-                    </button>
+                      <Icon size={16} style={{ color: "var(--green)" }} />
+                      {n.title} <small>{n.source}</small>
+                    </a>
                   );
                 })}
               </div>
@@ -246,6 +265,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [started, start] = useState(0);
   const [traffic, read] = useState(() => simulatedTraffic(0));
   const pathname = usePathname();
+  const router = useRouter();
+  const { news, refreshNews } = useNews();
   useEffect(() => {
     const now = Date.now();
     const refresh = () => {
@@ -296,10 +317,32 @@ export function Shell({ children }: { children: React.ReactNode }) {
     save({ ...records, tickets: [ticket, ...records.tickets] });
     return id;
   }
+  function change(id: string, update: (t: Complaint) => Complaint) {
+    save({ ...records, tickets: records.tickets.map((t) => (t.id === id ? update(t) : t)) });
+  }
+  const contacted = (id: string, contact: Omit<Contact, "at">) =>
+    change(id, (t) => ({
+      ...t,
+      contacts: [
+        ...(t.contacts ?? []).filter(
+          (c) => c.authority !== contact.authority || c.channel !== contact.channel,
+        ),
+        { ...contact, at: new Date().toISOString() },
+      ],
+    }));
+  const resolve = (id: string, fixed: boolean) =>
+    change(id, (t) => ({ ...t, status: fixed ? "Resolved" : "Submitted" }));
+  function showWork(id: string) {
+    setOverlay(undefined);
+    // The page reads the hash when it opens and listens for changes while it is open.
+    router.push("/university-road#" + id);
+    window.dispatchEvent(new CustomEvent("kp-work", { detail: id }));
+  }
   function inspect(project: Project, segment?: number) {
+    if (project.id === "BRT-01") return showWork(stretches[segment ?? 2].id);
     setOverlay({ kind: "project", project, segment });
   }
-  const report = (location?: string) => setOverlay({ kind: "report", location });
+  const report = (start?: ReportStart) => setOverlay({ ...start, kind: "report" });
   const showTicket = (id: string) => setOverlay({ kind: "ticket", id });
   const close = () => setOverlay(undefined);
   const ticket = overlay?.kind === "ticket" ? complaints.find((c) => c.id === overlay.id) : null;
@@ -308,6 +351,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <CityContext.Provider
         value={{
           inspect,
+          showWork,
+          contacted,
+          resolve,
+          news,
+          refreshNews,
           showTicket,
           report,
           submit,
@@ -320,7 +368,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         }}
       >
         <Header report={() => report()} />
-        <Ticker open={inspect} speed={traffic[1].speed} />
+        <Ticker news={news.feed?.items ?? []} showWork={showWork} />
         {storageError && (
           <div className="notice" role="alert">
             Browser storage unavailable or full. Your changes may only last until you reload.
@@ -336,13 +384,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
           {children}
         </motion.main>
         <footer className="wrap">
-          <span>Karachi Pulse · Civic dashboard demo</span>
-          <span>Simulated data and illustrative images · Reports stay in this browser</span>
+          <span>Karachi Pulse · Independent civic dashboard, not a government service</span>
+          <span>
+            University Road, Green Line and news come from published reports. Items marked Sample are
+            made up.
+          </span>
         </footer>
         {overlay?.kind === "project" && (
           <Inspection project={overlay.project} initial={overlay.segment} close={close} />
         )}
-        {overlay?.kind === "report" && <ReportForm location={overlay.location} close={close} />}
+        {overlay?.kind === "report" && <ReportForm start={overlay} close={close} />}
         {ticket && <Ticket ticket={ticket} close={close} />}
       </CityContext.Provider>
     </MotionConfig>

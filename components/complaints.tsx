@@ -15,20 +15,17 @@ import {
   ArrowRight,
   LoaderCircle,
 } from "lucide-react";
-import { useCity } from "./context";
-import {
-  agencies,
-  issueTypes,
-  stages,
-  severities,
-  type IssueType,
-  type Complaint,
-} from "@/data/complaints";
-import { locations, type Point } from "@/data/projects";
+import { useCity, type ReportStart } from "./context";
+import { issueTypes, stages, severities, type IssueType, type Complaint } from "@/data/complaints";
+import { locations, placeName, type Point } from "@/data/projects";
+import { routeReport } from "@/data/authorities";
+import { onCorridor } from "@/data/corridor";
 import { type Severity } from "@/data/feed";
 import { MapSurface } from "./map-surface";
+import { Landmarks, Lanes } from "./corridor-map";
+import { SendReport } from "./send-report";
 import { inCity } from "@/lib/camera";
-import { Badge, Dialog, Empty, Selector, datePKT, timePKT } from "./ui";
+import { Badge, Dialog, Empty, SampleTag, Selector, datePKT, timePKT } from "./ui";
 
 async function thumbnail(file: File) {
   if (!["image/jpeg", "image/webp", "image/png"].includes(file.type) || file.size > 8 * 1024 * 1024)
@@ -45,13 +42,36 @@ async function thumbnail(file: File) {
   return canvas.toDataURL("image/jpeg", 0.75);
 }
 
-export function ReportForm({ location, close }: { location?: string; close: () => void }) {
-  const { submit, showTicket, storageError } = useCity();
-  const initial = locations.find((l) => l.name === location) ?? locations[0];
-  const [area, setArea] = useState(initial.name);
-  const [point, setPin] = useState<Point>(initial.point);
+/** Where a report goes, first the body responsible. */
+const recipients = (category: IssueType, point: Point) =>
+  routeReport(category, point).map((a) => a.short);
+/** What has happened to a report. The reader's own reports never claim that an authority has acted. */
+const stageLabel = (t: Complaint) =>
+  t.sample
+    ? t.status
+    : t.status === "Resolved"
+      ? "Marked fixed"
+      : t.contacts?.some((c) => c.channel !== "Copied")
+        ? "Contact started"
+        : "Not sent yet";
+const stageStep = (t: Complaint) =>
+  t.sample
+    ? stages.indexOf(t.status)
+    : t.status === "Resolved"
+      ? 3
+      : stageLabel(t) === "Not sent yet"
+        ? 0
+        : 1;
+
+export function ReportForm({ start, close }: { start: ReportStart; close: () => void }) {
+  const { submit, showTicket, storageError, complaints } = useCity();
+  const listed = locations.find((l) => l.name === (start.location ?? "Hassan Square"));
+  const [area, setArea] = useState(
+    start.point ? (start.location ?? placeName(start.point)) : listed!.name,
+  );
+  const [point, setPin] = useState<Point>(start.point ?? listed!.point);
   const [severity, setSeverity] = useState<Severity>("Moderate");
-  const [category, setCategory] = useState<IssueType>(issueTypes[0]);
+  const [category, setCategory] = useState<IssueType>(start.category ?? issueTypes[0]);
   const [description, describe] = useState("");
   const [error, setError] = useState("");
   const [photo, setPhoto] = useState<string>();
@@ -70,9 +90,7 @@ export function ReportForm({ location, close }: { location?: string; close: () =
       setGpsError("Choose a pin in the Karachi service area.");
       return;
     }
-    const dist = (q: Point) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2;
-    const nearest = locations.reduce((a, b) => (dist(a.point) < dist(b.point) ? a : b));
-    setArea(name ?? (dist(nearest.point) < 0.0008 ? nearest.name : "Custom pin"));
+    setArea(name ?? placeName(p));
     setGpsError("");
     setPin(p);
   }
@@ -116,37 +134,38 @@ export function ReportForm({ location, close }: { location?: string; close: () =
     if (!description.trim() || loading || locating || gpsError) return;
     setId(submit({ category, location: area, description: description.trim(), severity, point, photo }));
   }
-  if (id)
+  const ticket = id && complaints.find((c) => c.id === id);
+  if (ticket)
     return (
-      <Dialog title="Issue reported" close={close}>
-        <div className="dialog-body confirmation">
-          <CircleCheck className="accent mx-auto" size={52} />
-          <h2 className="title">Report submitted</h2>
-          <p>Your tracking ID</p>
-          <button
-            className="copy-id"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(id);
-                setCopied(true);
-              } catch {
-                setError("Select the ID to copy it manually.");
-              }
-            }}
-          >
-            {id} {copied ? <Check size={17} /> : <Copy size={17} />}
-          </button>
-          <small aria-live="polite">{copied ? "Copied" : error}</small>
-          <p>
-            Routed to <b>{agencies[category]}</b> in the demo.
-          </p>
-          <p>
-            {storageError
-              ? "Browser storage unavailable. This report will be lost on reload."
-              : "Saved in this browser. No agency was contacted."}
-          </p>
-          <button className="primary mx-auto mt-6" onClick={() => showTicket(id)}>
-            Track complaint <ArrowRight size={17} />
+      <Dialog title="Report saved" close={close}>
+        <div className="dialog-body stack">
+          <div className="confirmation">
+            <CircleCheck className="accent mx-auto" size={44} />
+            <h2 className="title">Now send it</h2>
+            <p>Your report is saved as</p>
+            <button
+              className="copy-id"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(id);
+                  setCopied(true);
+                } catch {
+                  setError("Select the ID to copy it manually.");
+                }
+              }}
+            >
+              {id} {copied ? <Check size={17} /> : <Copy size={17} />}
+            </button>
+            <small aria-live="polite">{copied ? "Copied" : error}</small>
+            <p>
+              {storageError
+                ? "This browser is blocking storage, so the report will be lost on reload."
+                : "It is only in this browser. No authority has it until you send it."}
+            </p>
+          </div>
+          <SendReport ticket={ticket} />
+          <button className="link" onClick={() => showTicket(id)}>
+            Open my report <ArrowRight size={17} />
           </button>
         </div>
       </Dialog>
@@ -155,7 +174,8 @@ export function ReportForm({ location, close }: { location?: string; close: () =
     <Dialog title="Report an Issue" close={close}>
       <form className="dialog-body stack" onSubmit={send}>
         <p className="hint">
-          Demo reports stay in this browser. Avoid personal details and identifiable photos.
+          Save the report here, then send it from your own email or phone. Leave out faces and number
+          plates.
         </p>
         <div className="field">
           <label htmlFor="type">Category</label>
@@ -165,7 +185,7 @@ export function ReportForm({ location, close }: { location?: string; close: () =
             ))}
           </select>
           <small>
-            Routes to <b className="accent">{agencies[category]}</b>
+            Goes to <b className="accent">{recipients(category, point).join(", ")}</b>
           </small>
         </div>
         <div className="field">
@@ -180,7 +200,7 @@ export function ReportForm({ location, close }: { location?: string; close: () =
                 if (l) pick(l.point, l.name);
               }}
             >
-              {area === "Custom pin" && <option>Custom pin</option>}
+              {!locations.some((l) => l.name === area) && <option>{area}</option>}
               {locations.map((l) => (
                 <option key={l.name}>{l.name}</option>
               ))}
@@ -191,15 +211,25 @@ export function ReportForm({ location, close }: { location?: string; close: () =
             </button>
           </div>
           <div className="map-view picker" aria-label="Choose a location">
-            <MapSurface focus={point} level={12.2} onPick={(p) => pick(p)}>
-              {(project) => {
+            <MapSurface
+              focus={point}
+              level={onCorridor(point, 600) ? 14.6 : 12.6}
+              onPick={(p) => pick(p)}
+            >
+              {(project, camera) => {
                 const [left, top] = project(point);
-                return <MapPin className="pick-pin" size={32} fill="#04956d" style={{ left, top }} />;
+                return (
+                  <>
+                    <Lanes project={project} camera={camera} />
+                    <Landmarks project={project} camera={camera} />
+                    <MapPin className="pick-pin" size={32} fill="#04956d" style={{ left, top }} />
+                  </>
+                );
               }}
             </MapSurface>
           </div>
           <small>
-            Tap map to move pin · {point[1].toFixed(5)}, {point[0].toFixed(5)}
+            {area} · Tap the map to move the pin · {point[1].toFixed(5)}, {point[0].toFixed(5)}
           </small>
           {gpsError && (
             <p role="alert" className="error">
@@ -232,7 +262,7 @@ export function ReportForm({ location, close }: { location?: string; close: () =
             id="description"
             required
             maxLength={1000}
-            placeholder="Describe the issue and a nearby landmark…"
+            placeholder="What is wrong, which side of the road, and how long it has been like this"
             value={description}
             onChange={(e) => describe(e.target.value)}
           />
@@ -294,7 +324,7 @@ export function ReportForm({ location, close }: { location?: string; close: () =
           disabled={!description.trim() || loading || locating || !!gpsError}
           className="primary justify-center"
         >
-          Submit report <ArrowRight size={17} />
+          Save and choose who to send to <ArrowRight size={17} />
         </button>
       </form>
     </Dialog>
@@ -311,12 +341,19 @@ function Vote({ ticket: t }: { ticket: Complaint }) {
   );
 }
 export function Ticket({ ticket: t, close }: { ticket: Complaint; close: () => void }) {
-  const { storageError } = useCity();
+  const { storageError, resolve } = useCity();
   return (
     <Dialog drawer title={t.id} close={close}>
       <div className="dialog-body stack">
         <div>
-          <Badge value={t.severity} />
+          <div className="flex items-center gap-2">
+            <Badge value={t.severity} />
+            {t.sample ? (
+              <SampleTag />
+            ) : (
+              <span className={"stage step-" + stageStep(t)}>{stageLabel(t)}</span>
+            )}
+          </div>
           <h2 className="title mt-3">{t.category}</h2>
           <p>
             {t.location} · {datePKT(new Date(t.created))} · {timePKT(new Date(t.created))} PKT
@@ -332,30 +369,44 @@ export function Ticket({ ticket: t, close }: { ticket: Complaint; close: () => v
           />
         )}
         <div className="map-view picker">
-          <MapSurface focus={t.point} level={12.5}>
-            {(project) => {
+          <MapSurface focus={t.point} level={onCorridor(t.point) ? 14.4 : 12.5}>
+            {(project, camera) => {
               const [left, top] = project(t.point);
-              return <MapPin className="pick-pin" size={32} fill="#04956d" style={{ left, top }} />;
+              return (
+                <>
+                  <Lanes project={project} camera={camera} />
+                  <MapPin className="pick-pin" size={32} fill="#04956d" style={{ left, top }} />
+                </>
+              );
             }}
           </MapSurface>
         </div>
         <small>
-          {t.point[1].toFixed(5)}, {t.point[0].toFixed(5)} · Simulated routing
+          {t.point[1].toFixed(5)}, {t.point[0].toFixed(5)}
         </small>
-        <div>
-          <h3>{agencies[t.category]}</h3>
-          <ol className="phases">
-            {stages.map((s, i) => (
-              <li
-                key={s}
-                className={i < stages.indexOf(t.status) ? "done" : s === t.status ? "current" : ""}
-              >
-                <i>{i < stages.indexOf(t.status) ? <Check size={13} /> : i + 1}</i>
-                {s}
-              </li>
-            ))}
-          </ol>
-        </div>
+        {t.sample ? (
+          <div>
+            <p>This is a made-up example that shows how a report could move along.</p>
+            <ol className="phases">
+              {stages.map((s, i) => (
+                <li
+                  key={s}
+                  className={i < stages.indexOf(t.status) ? "done" : s === t.status ? "current" : ""}
+                >
+                  <i>{i < stages.indexOf(t.status) ? <Check size={13} /> : i + 1}</i>
+                  {s}
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : (
+          <>
+            <SendReport ticket={t} />
+            <button className="control" onClick={() => resolve(t.id, t.status !== "Resolved")}>
+              <Check size={16} /> {t.status === "Resolved" ? "Not fixed after all" : "Mark as fixed"}
+            </button>
+          </>
+        )}
         <Vote ticket={t} />
         {storageError && (
           <p className="error">Local storage unavailable. Changes may be lost on reload.</p>
@@ -369,6 +420,7 @@ export function Ticket({ ticket: t, close }: { ticket: Complaint; close: () => v
 }
 export function Complaints() {
   const { complaints, showTicket, report } = useCity();
+  const mine = complaints.filter((t) => !t.sample).length;
   const [query, search] = useState("");
   const [stage, setStage] = useState("All statuses");
   const [category, setCategory] = useState("All categories");
@@ -389,7 +441,10 @@ export function Complaints() {
         <div>
           <h1>Complaint Tracker</h1>
           <p>
-            Community reports and simulated agency routing. New reports are visible only in this browser.
+            {mine
+              ? mine + (mine === 1 ? " report" : " reports") + " of yours, kept in this browser."
+              : "Your reports appear here and stay in this browser."}{" "}
+            Entries marked Sample are made up.
           </p>
         </div>
         <button className="primary" onClick={() => report()}>
@@ -442,15 +497,15 @@ export function Complaints() {
           <article key={t.id} className="complaint">
             <button onClick={() => showTicket(t.id)}>
               <div>
-                <b className="accent">{t.id}</b>
+                <b className="accent">{t.id}</b> {t.sample && <SampleTag />}
                 <h3>{t.category}</h3>
                 <small>
                   {t.location} · {datePKT(new Date(t.created))}
                 </small>
               </div>
-              <span className="agency">{agencies[t.category]}</span>
+              <span className="agency">{recipients(t.category, t.point)[0]}</span>
               <Badge value={t.severity} />
-              <span className={"stage step-" + stages.indexOf(t.status)}>{t.status}</span>
+              <span className={"stage step-" + stageStep(t)}>{stageLabel(t)}</span>
             </button>
             <Vote ticket={t} />
           </article>

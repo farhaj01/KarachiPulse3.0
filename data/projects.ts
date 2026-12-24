@@ -1,4 +1,7 @@
 import type { FeatureCollection, LineString } from "geojson";
+import { corridorEnd, landmarks, onCorridor, stretches, workPoint, type Source } from "./corridor.ts";
+import { eastbound, jinnahRoad } from "./corridor-geometry.ts";
+import { metres, pointAt, slice } from "../lib/geo.ts";
 
 export type Point = [number, number];
 export type District = "East" | "West" | "Central" | "South" | "Malir" | "Korangi" | "Keamari";
@@ -12,11 +15,13 @@ export const colors: Record<Status, string> = {
 export const phases = ["Excavation", "Utilities", "Sub-base", "Asphalt", "Lighting & footpaths"];
 export interface Segment {
   name: string;
-  progress: number;
+  /** Null when no source publishes a figure. */
+  progress: number | null;
   path: Point[];
   lanes: string;
   diversion: string;
-  speed: number;
+  /** Sample speed. Null on reported projects, which carry no invented speeds. */
+  speed: number | null;
   eta: string;
 }
 export interface Project {
@@ -30,6 +35,8 @@ export interface Project {
   image: string;
   segments: Segment[];
   point: Point;
+  /** Set on projects taken from published reports. All others are fictitious samples. */
+  report?: { summary: string; facts: string[]; progress: string; reported: string; sources: Source[] };
 }
 const segment = (
   name: string,
@@ -54,74 +61,76 @@ export const projects: Project[] = [
   {
     id: "BRT-01",
     name: "University Road",
-    scope: "Red Line BRT & road rehabilitation",
+    scope: "Red Line BRT & K-IV water mains",
     district: "East",
-    agency: "TransKarachi / SMTA",
-    contractor: "Transit Works JV",
-    status: "In progress",
+    agency: "TransKarachi / KW&SC",
+    contractor: "FWO, Zahir Khan & Brothers",
+    status: "Delayed",
     image: "university",
-    point: [67.097, 24.918],
+    point: workPoint(stretches.find((w) => w.id === "hassan-nipa")!),
+    segments: stretches.map((w) => ({
+      name: w.name,
+      progress: null,
+      speed: null,
+      eta: w.deadline?.date ?? "Not published",
+      lanes: w.summary,
+      diversion: direct,
+      path: slice(eastbound, w.span[0], Math.min(w.span[1], corridorEnd)),
+    })),
+    report: {
+      summary: "Five stretches, tracked separately on the University Road page.",
+      facts: [],
+      progress: "Less than half done (Oct 2026)",
+      reported: "2026-12-24",
+      sources: [],
+    },
+  },
+  {
+    id: "GRN-11",
+    name: "Green Line extension",
+    scope: "BRT from Numaish to Municipal Park",
+    district: "South",
+    agency: "PIDCL",
+    contractor: "Not named in reports",
+    status: "In progress",
+    image: "faisal",
+    point: [67.02505, 24.8651],
     segments: [
-      segment(
-        "Hasan Square",
-        86,
-        22,
-        "Feb 2027",
-        "One inbound lane closed",
-        "Stadium Road via Civic Centre",
-        [
-          [67.039, 24.88],
-          [67.046, 24.878],
-          [67.056, 24.885],
-          [67.061, 24.891],
-          [67.067, 24.897],
-          [67.073, 24.901],
-        ],
-      ),
-      segment(
-        "NIPA",
-        62,
-        13,
-        "May 2027",
-        "Two outbound lanes closed",
-        "Rashid Minhas Road service lane",
-        [
-          [67.073, 24.901],
-          [67.082, 24.907],
-          [67.097, 24.918],
-        ],
-      ),
-      segment(
-        "Safari Park",
-        58,
-        17,
-        "Jun 2027",
-        "Median lane closed",
-        "Service road alongside Safari Park",
-        [
-          [67.097, 24.918],
-          [67.105, 24.924],
-          [67.11, 24.927],
-          [67.119, 24.931],
-          [67.13, 24.934],
-        ],
-      ),
-      segment(
-        "Safoora Chowrangi",
-        66,
-        24,
-        "May 2027",
-        "One lane closed near junction",
-        "Use the signed loop via Scheme 33",
-        [
-          [67.13, 24.934],
-          [67.144, 24.937],
-          [67.16, 24.94],
-          [67.177, 24.943],
-          [67.18, 24.946],
-        ],
-      ),
+      {
+        name: "M.A. Jinnah Road",
+        progress: 75,
+        speed: null,
+        eta: "Feb 2027",
+        lanes: "Three lanes each way are kept for general traffic",
+        diversion: "Daudpota Road and Aga Khan III Road crossings stay open",
+        path: jinnahRoad,
+      },
     ],
+    report: {
+      summary: "The Green Line is being extended 1.8 km along M.A. Jinnah Road, at ground level.",
+      facts: [
+        "The Mansfield Street, Preedy Street and Jamila Street crossings are being closed permanently. One report leaves out Jamila Street.",
+        "Crossings at Daudpota Road and Aga Khan III Road stay open.",
+        "Three stations and six footbridges with lifts are planned.",
+        "The official deadline is February 2027. The builders are aiming for January.",
+      ],
+      progress: "About 75% complete",
+      reported: "2026-12-22",
+      sources: [
+        {
+          title: "Ongoing expansion to intensify traffic congestion",
+          publisher: "The Express Tribune",
+          date: "2026-12-17",
+          url: "https://tribune.com.pk/story/2646064/green-line-trap-ongoing-expansion-to-intensify-traffic-congestion",
+        },
+        {
+          title: "Green Line extension to close three major intersections",
+          publisher: "PakWheels",
+          date: "2026-12-22",
+          url: "https://www.pakwheels.com/blog/karachi-green-line-extension-road-closures/",
+        },
+      ],
+    },
   },
   {
     id: "JHR-02",
@@ -470,7 +479,7 @@ export const projects: Project[] = [
 export const districts: District[] = ["Central", "East", "Keamari", "Korangi", "Malir", "South", "West"];
 export const roads: FeatureCollection<
   LineString,
-  { project: string; segment: number; name: string; progress: number }
+  { project: string; segment: number; name: string; progress: number | null }
 > = {
   type: "FeatureCollection",
   features: projects.flatMap((p) =>
@@ -481,16 +490,31 @@ export const roads: FeatureCollection<
     })),
   ),
 };
-export function average(values: number[]) {
+export function average(all: (number | null)[]) {
+  const values = all.filter((v) => v !== null);
   return values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : 0;
 }
-export const completion = (p: Project) => average(p.segments.map((s) => s.progress));
+/** Mean of the published segment figures, or null when there are none. */
+export const completion = (p: Project) =>
+  p.segments.some((s) => s.progress !== null) ? average(p.segments.map((s) => s.progress)) : null;
 export const active = projects.filter((p) => p.status === "In progress" || p.status === "Delayed");
-export const overall = average(roads.features.map((r) => r.properties.progress));
+export const samples = projects.filter((p) => !p.report);
+export const overall = average(samples.flatMap((p) => p.segments.map((s) => s.progress)));
 export const projectById = (id: string) => projects.find((p) => p.id === id)!;
-export const locations = [
+export const locations: { name: string; point: Point }[] = [
+  ...landmarks.map((l) => ({ name: l.name, point: pointAt(eastbound, l.at) })),
   ...projects.map((p) => ({ name: p.name, point: p.point })),
-  ...projects.flatMap((p) =>
+  ...samples.flatMap((p) =>
     p.segments.map((s) => ({ name: s.name, point: s.path[Math.floor(s.path.length / 2)] })),
   ),
 ];
+/** A name for a map point that says no more than is known: beside a landmark, near a place, or a bare pin. */
+export function placeName(p: Point) {
+  const road = onCorridor(p);
+  if (road) {
+    const close = Math.abs(road.landmark.at - road.along) < 60;
+    return "University Road, " + (close ? "at " : "near ") + road.landmark.name;
+  }
+  const nearest = locations.reduce((a, b) => (metres(p, a.point) < metres(p, b.point) ? a : b));
+  return metres(p, nearest.point) < 700 ? "Near " + nearest.name : "Pinned location";
+}

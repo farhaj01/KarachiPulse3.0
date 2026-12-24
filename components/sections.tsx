@@ -2,23 +2,23 @@
 import { useState } from "react";
 import {
   Search,
-  ArrowRight,
   ArrowUpRight,
   Landmark,
   BusFront,
   Waves,
   Construction,
   Droplets,
-  Radio,
   Route,
 } from "lucide-react";
 import { type Project, colors, projects, districts, projectById } from "@/data/projects";
-import { categories, congestion, initiatives, milestones } from "@/data/feed";
+import { congestion, initiatives, milestones } from "@/data/feed";
+import { stretches } from "@/data/corridor";
 import { useCity } from "./context";
 import { CityMap } from "./city-map";
-import { Empty, Selector } from "./ui";
+import { Empty, SampleTag, Selector } from "./ui";
+import { Mark } from "./university-road";
 import { ProjectRow } from "./overview";
-import { News } from "./news";
+import { DailyFeed } from "./news";
 
 export function Projects() {
   const [district, setDistrict] = useState("All districts");
@@ -42,8 +42,8 @@ export function Projects() {
         <div>
           <h1>Infrastructure Projects</h1>
           <p>
-            Track {projects.length} project areas across Karachi’s seven districts. All progress figures
-            are simulated.
+            University Road and the Green Line extension come from published reports. The other projects
+            are samples with made-up figures.
           </p>
         </div>
       </div>
@@ -85,7 +85,7 @@ export function Projects() {
               {p.segments.map((s, i) => (
                 <button key={s.name} onClick={() => inspect(p, i)}>
                   {s.name}
-                  <b>{s.progress}%</b>
+                  {s.progress !== null && <b>{s.progress}%</b>}
                 </button>
               ))}
             </div>
@@ -105,8 +105,7 @@ export function Projects() {
   );
 }
 export function Traffic() {
-  const { traffic, inspect } = useCity();
-  const [category, setCategory] = useState("All");
+  const { traffic, inspect, showWork } = useCity();
   const [filter, setFilter] = useState("All traffic");
   return (
     <div className="stack">
@@ -114,19 +113,37 @@ export function Traffic() {
         <div>
           <h1>Traffic & News</h1>
           <p>
-            Simulated speeds refresh every 15 seconds. These sample advisories are for demonstration
-            only.
+            Today’s Karachi headlines on traffic, roadworks, safety, power and weather, straight from
+            local publishers.
           </p>
         </div>
       </div>
+      <DailyFeed />
       <div className="main-grid traffic-grid">
         <CityMap initial="Traffic" />
         <section className="panel route-panel">
           <div className="panel-head">
             <h2>
               <Route className="accent" />
-              Traffic flow
+              Road conditions
             </h2>
+          </div>
+          <div className="road-now">
+            <h3>University Road, from reports</h3>
+            {stretches.map((w) => (
+              <button key={w.id} onClick={() => showWork(w.id)}>
+                {w.name}
+                <Mark
+                  value={w.condition}
+                  text={w.sides?.east === "Closed" ? "NIPA-bound closed" : undefined}
+                />
+              </button>
+            ))}
+          </div>
+          <div className="route-head">
+            <h3>
+              Other roads <SampleTag />
+            </h3>
             <Selector
               label="Traffic level"
               value={filter}
@@ -156,21 +173,6 @@ export function Traffic() {
           </div>
         </section>
       </div>
-      <section className="panel">
-        <div className="panel-head">
-          <h2>
-            <Radio className="accent" />
-            City Advisories
-          </h2>
-          <Selector
-            label="Advisory category"
-            value={category}
-            options={["All", ...categories]}
-            onChange={setCategory}
-          />
-        </div>
-        <News category={category} />
-      </section>
     </div>
   );
 }
@@ -182,8 +184,7 @@ export function Leadership() {
         <div>
           <h1>Leadership & Initiatives</h1>
           <p>
-            Illustrative milestones and outcomes for Karachi’s civic programs. This tracker is a
-            demonstration.
+            Dated milestones link to the news report behind them. Programs marked Sample are made up.
           </p>
         </div>
       </div>
@@ -200,7 +201,9 @@ export function Leadership() {
               <span className="tint accent">
                 <Icon size={22} />
               </span>
-              <h3>{title}</h3>
+              <h3>
+                {title} {!p.report && <SampleTag />}
+              </h3>
               <p>{description}</p>
               <span className="link">
                 {p.name}
@@ -216,19 +219,20 @@ export function Leadership() {
           <h2 className="title">Barrister Murtaza Wahab</h2>
           <p>Karachi Metropolitan Corporation</p>
           <p className="mt-4">
-            KMC field activity, public space improvements and maintenance work by project area.
+            Recent openings and announcements on the Red Line along University Road, by the city and the
+            Sindh government.
           </p>
         </div>
         <ol>
-          {milestones.map(([date, title, description, project, segment]) => (
+          {milestones.map(({ date, title, detail, source, url }) => (
             <li key={title}>
               <small>{date}</small>
               <h3>{title}</h3>
-              <p>{description}</p>
-              <button className="link" onClick={() => inspect(projectById(project), segment)}>
-                {projectById(project).segments[segment].name}
-                <ArrowRight />
-              </button>
+              <p>{detail}</p>
+              <a className="link" href={url} target="_blank" rel="noopener noreferrer">
+                {source}
+                <ArrowUpRight />
+              </a>
             </li>
           ))}
         </ol>

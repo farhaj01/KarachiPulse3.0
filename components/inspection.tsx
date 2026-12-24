@@ -14,7 +14,8 @@ import {
 import { colors, completion, phases, type Project } from "@/data/projects";
 import { congestion } from "@/data/feed";
 import { useCity } from "./context";
-import { Dialog, Progress } from "./ui";
+import { Sources } from "./university-road";
+import { Dialog, Progress, SampleTag, dayMonth } from "./ui";
 
 function Comparison({ image }: { image: string }) {
   const [position, set] = useState(51);
@@ -48,6 +49,72 @@ function Comparison({ image }: { image: string }) {
     </div>
   );
 }
+/** A project described by published reports, without invented phases, speeds or photos. */
+function Reported({ project: p, close }: { project: Project; close: () => void }) {
+  const { report } = useCity();
+  const source = p.report!;
+  const color = colors[p.status];
+  const progress = completion(p);
+  return (
+    <Dialog drawer title="Project details" close={close}>
+      <div className="dialog-body stack">
+        <div>
+          <span className="badge" style={{ color }}>
+            {p.status}
+          </span>
+          <h2 className="title mt-3">{p.name}</h2>
+          <p>{source.summary}</p>
+        </div>
+        {progress !== null && (
+          <div>
+            <div className="flex justify-between items-center mb-2">
+              <h3>Project completion</h3>
+              <strong style={{ color }}>{source.progress}</strong>
+            </div>
+            <Progress value={progress} color={color} />
+          </div>
+        )}
+        <div className="work-detail plain">
+          <h3>What to know</h3>
+          <ul>
+            {source.facts.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+        </div>
+        <dl className="facts">
+          <dt>
+            <CalendarDays />
+            Official finish
+          </dt>
+          <dd>{p.segments[0].eta}</dd>
+          <dt>
+            <Building2 />
+            Executing agency
+          </dt>
+          <dd>{p.agency}</dd>
+          <dt>
+            <HardHat />
+            Contractor
+          </dt>
+          <dd>{p.contractor}</dd>
+          <dt>
+            <Hash />
+            Last reported
+          </dt>
+          <dd>{dayMonth(source.reported)}</dd>
+        </dl>
+        <div className="work-detail plain">
+          <h3>Sources</h3>
+          <Sources list={source.sources} />
+        </div>
+        <button className="primary justify-center" onClick={() => report({ location: p.name })}>
+          Report an issue here <ArrowRight size={17} />
+        </button>
+      </div>
+    </Dialog>
+  );
+}
 export function Inspection({
   project: p,
   initial = 0,
@@ -60,9 +127,11 @@ export function Inspection({
   const { traffic, report } = useCity();
   const [index, select] = useState(initial);
   const s = p.segments[index];
+  const progress = s.progress ?? 0;
   const speed = traffic.find((t) => t.id === p.id && t.segment === index)?.speed ?? s.speed;
   const color = colors[p.status];
-  const phase = s.progress === 0 ? -1 : s.progress === 100 ? 5 : Math.floor(s.progress / 20);
+  const phase = progress === 0 ? -1 : progress === 100 ? 5 : Math.floor(progress / 20);
+  if (p.report) return <Reported project={p} close={close} />;
   return (
     <Dialog drawer title="Project details" close={close}>
       <div className="dialog-body stack">
@@ -71,17 +140,22 @@ export function Inspection({
             <span className="badge" style={{ color }}>
               {p.status}
             </span>
-            <small>District {p.district} · Simulated</small>
+            <small>District {p.district}</small>
+            <SampleTag />
           </div>
           <h2 className="title">{p.name}</h2>
           <p>{p.scope}</p>
         </div>
+        <p className="notice">
+          Karachi Pulse has no published source for this project. Its figures, dates and contractor are
+          made up to show the layout.
+        </p>
         <div>
           <div className="flex justify-between items-center mb-2">
             <h3>Project completion</h3>
-            <strong style={{ color }}>{completion(p)}%</strong>
+            <strong style={{ color }}>{completion(p) ?? 0}%</strong>
           </div>
-          <Progress value={completion(p)} color={color} />
+          <Progress value={completion(p) ?? 0} color={color} />
         </div>
         <div>
           <h3 className="mb-3">Road segments</h3>
@@ -98,9 +172,9 @@ export function Inspection({
         <div>
           <div className="flex justify-between items-center mb-2">
             <h3>{s.name}</h3>
-            <strong>{s.progress}%</strong>
+            <strong>{progress}%</strong>
           </div>
-          <Progress value={s.progress} color={color} />
+          <Progress value={progress} color={color} />
           <ol className="phases">
             {phases.map((step, i) => (
               <li key={step} className={i < phase ? "done" : i === phase ? "current" : ""}>
@@ -111,18 +185,20 @@ export function Inspection({
             ))}
           </ol>
         </div>
-        <div className="traffic-box">
-          <h3>
-            <Route size={17} />
-            {congestion(speed)} traffic · {speed} km/h
-          </h3>
-          <p>{s.lanes}</p>
-          {s.diversion !== "No diversion" && (
-            <p>
-              <TriangleAlert size={15} /> Diversion via {s.diversion}
-            </p>
-          )}
-        </div>
+        {speed !== null && (
+          <div className="traffic-box">
+            <h3>
+              <Route size={17} />
+              {congestion(speed)} traffic · {speed} km/h
+            </h3>
+            <p>{s.lanes}</p>
+            {s.diversion !== "No diversion" && (
+              <p>
+                <TriangleAlert size={15} /> Diversion via {s.diversion}
+              </p>
+            )}
+          </div>
+        )}
         <dl className="facts">
           <dt>
             <CalendarDays />
@@ -146,7 +222,7 @@ export function Inspection({
           <dd>KHI-{p.id}</dd>
         </dl>
         <Comparison image={p.image} />
-        <button className="primary justify-center" onClick={() => report(s.name)}>
+        <button className="primary justify-center" onClick={() => report({ location: s.name })}>
           Report an issue here <ArrowRight size={17} />
         </button>
       </div>

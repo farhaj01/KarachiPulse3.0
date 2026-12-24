@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
 import { Projects, Leadership, Traffic } from "@/components/sections";
 import { Complaints } from "@/components/complaints";
+import { UniversityRoad } from "@/components/university-road";
 const pages = [
+  { section: "university-road", title: "University Road works", View: UniversityRoad },
   { section: "projects", title: "Projects", View: Projects },
   { section: "traffic", title: "Traffic & News", View: Traffic },
   { section: "leadership", title: "Leadership & Initiatives", View: Leadership },

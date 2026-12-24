@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { Minus, Plus, LocateFixed, Box, Navigation } from "lucide-react";
 import type { Point } from "@/data/projects";
-import { projector, type Camera, cityZoom, origin } from "@/lib/camera";
+import { projector, type Camera, type Span, cityZoom, origin } from "@/lib/camera";
 import { addDetail, baseStyle, corridorSource } from "@/lib/map-style";
 
 type Props = {
@@ -11,16 +11,36 @@ type Props = {
   level?: number;
   routes?: Parameters<typeof corridorSource>[0];
   onPick?: (p: Point) => void;
+  /** Like onPick, for maps that can also be explored: keeps the 3D and compass controls. */
+  onPress?: (p: Point) => void;
+  /** Degrees of longitude and latitude to fit when no level is given. */
+  span?: Span;
+  /** Starting tilt. Defaults to 48 degrees, or overhead when picking a point. */
+  tilt?: number;
+  /** Change this to fly back to `focus` after the reader has moved the map. */
+  trip?: number;
   children: (project: (p: Point) => Point, camera: Camera) => React.ReactNode;
 };
-export function MapSurface({ focus = origin, level, onPick, children, routes }: Props) {
+export function MapSurface({
+  focus = origin,
+  level,
+  onPick,
+  onPress,
+  span,
+  tilt,
+  trip = 0,
+  children,
+  routes,
+}: Props) {
+  const press = onPick ?? onPress;
+  const pitch = tilt ?? (onPick ? 0 : 48);
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibreMap | null>(null);
   const drag = useRef<{ x: number; y: number; camera: Camera } | null>(null);
-  const initial = useRef({ focus, level, pitch: onPick ? 0 : 48 });
+  const initial = useRef({ focus, level, span, pitch });
   const [camera, setCamera] = useState<Camera>({
     center: focus,
-    pitch: onPick ? 0 : 48,
+    pitch,
     zoom: level ?? 10,
     width: 0,
     height: 0,
@@ -33,10 +53,10 @@ export function MapSurface({ focus = origin, level, onPick, children, routes }: 
   const { project, unproject, imageStyle } = projector(camera);
   useEffect(() => {
     const el = container.current!;
-    const { focus, level, pitch } = initial.current;
+    const { focus, level, span, pitch } = initial.current;
     let disposed = false;
     const size = () => ({ width: el.clientWidth, height: el.clientHeight });
-    const defaultZoom = () => level ?? cityZoom(el.clientWidth, el.clientHeight);
+    const defaultZoom = () => level ?? cityZoom(el.clientWidth, el.clientHeight, span);
     const observer = new ResizeObserver(() => {
       if (map.current) map.current.resize();
       else setCamera((c) => ({ ...c, ...size(), zoom: c.width ? c.zoom : defaultZoom() }));
@@ -79,11 +99,15 @@ export function MapSurface({ focus = origin, level, onPick, children, routes }: 
             zoom: m.getZoom(),
             pitch: m.getPitch(),
           });
-          if (!detail && m.getZoom() >= 13 && m.isStyleLoaded()) {
-            detail = true;
-            addDetail(m);
-          }
+          loadDetail();
         };
+        const loadDetail = () => {
+          if (disposed || detail || m.getZoom() < 13 || !m.isStyleLoaded()) return;
+          detail = true;
+          addDetail(m);
+        };
+        // A move can end before the base style is ready, so check again once the map settles.
+        m.on("idle", loadDetail);
         m.on("move", sync);
         m.on("resize", sync);
         m.on("dragstart", () => setHome(false));
@@ -141,16 +165,17 @@ export function MapSurface({ focus = origin, level, onPick, children, routes }: 
     [flat],
   );
   const { width, height } = camera;
-  const target = level ?? cityZoom(width, height);
+  const target = level ?? cityZoom(width, height, span);
   useEffect(() => {
     if (!width || !home) return;
     const frame = requestAnimationFrame(() => move([fx, fy], target, initial.current.pitch));
     return () => cancelAnimationFrame(frame);
-  }, [fx, fy, target, width, home, move]);
+    // `ready` is here because the view can change while MapLibre is still loading.
+  }, [fx, fy, target, width, home, move, trip, ready]);
   useEffect(() => {
     const frame = requestAnimationFrame(() => setHome(true));
     return () => cancelAnimationFrame(frame);
-  }, [fx, fy]);
+  }, [fx, fy, level, trip]);
   function reset() {
     setHome(true);
     move(focus, target, initial.current.pitch);
@@ -187,13 +212,13 @@ export function MapSurface({ focus = origin, level, onPick, children, routes }: 
         onPointerUp={(e) => {
           const d = drag.current;
           drag.current = null;
-          if (!onPick || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return;
+          if (!press || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return;
           const box = e.currentTarget.getBoundingClientRect();
           const p =
             map.current && !flat
               ? map.current.unproject([e.clientX - box.left, e.clientY - box.top]).toArray()
               : unproject(e.clientX - box.left, e.clientY - box.top);
-          onPick(p);
+          press(p);
         }}
       />
       {!width && <div className="skeleton absolute inset-0" />}

@@ -5,6 +5,7 @@ import { bounds } from "./camera";
 
 export const baseStyle: StyleSpecification = {
   version: 8,
+  glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
   sources: {
     overview: { type: "image", url: "/map/overview.webp", coordinates: bounds },
     karachi: { type: "image", url: "/map/karachi.webp", coordinates: bounds },
@@ -99,6 +100,57 @@ export function addDetail(map: MapLibreMap) {
       "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
       "fill-extrusion-opacity": 0.85,
     },
+  });
+  const name = ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "name"]] as never;
+  const halo = { "text-halo-color": "#0c1828", "text-halo-width": 1.6 };
+  map.addLayer({
+    id: "street-names",
+    source: "osm",
+    "source-layer": "transportation_name",
+    type: "symbol",
+    minzoom: 13.5,
+    layout: {
+      "symbol-placement": "line",
+      "symbol-spacing": 340,
+      "text-field": name,
+      "text-font": ["Noto Sans Regular"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 13.5, 10, 17, 14],
+    },
+    paint: { ...halo, "text-color": "#c3d0e0" },
+  });
+  map.addLayer({
+    id: "landmark-names",
+    source: "osm",
+    "source-layer": "poi",
+    type: "symbol",
+    minzoom: 14.5,
+    filter: [
+      "in",
+      ["get", "class"],
+      [
+        "literal",
+        [
+          "hospital",
+          "college",
+          "school",
+          "bus",
+          "railway",
+          "park",
+          "stadium",
+          "place_of_worship",
+          "police",
+        ],
+      ],
+    ],
+    layout: {
+      "text-field": name,
+      "text-font": ["Noto Sans Regular"],
+      "text-size": 11,
+      "text-max-width": 9,
+      "symbol-sort-key": ["coalesce", ["get", "rank"], 99],
+      "text-padding": 12,
+    },
+    paint: { ...halo, "text-color": "#8fb3c9" },
   });
 }
 

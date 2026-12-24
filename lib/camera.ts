@@ -8,8 +8,10 @@ export const bounds: [Point, Point, Point, Point] = [
   [66.708984375, 24.72687487],
 ];
 export const origin: Point = [67.055, 24.882];
-export const cityZoom = (w: number, h: number) =>
-  Math.log2((Math.max(1, Math.min(w / 0.343, h / 0.148)) * 360) / 512);
+export type Span = [number, number];
+/** Zoom that fits a span of degrees in a view. Defaults to the built-up city. */
+export const cityZoom = (w: number, h: number, [lng, lat]: Span = [0.343, 0.148]) =>
+  Math.log2((Math.max(1, Math.min(w / lng, h / lat)) * 360) / 512);
 const degrees = 180 / Math.PI;
 const merc = (lat: number) => Math.asinh(Math.tan(lat / degrees)) * degrees;
 const unmerc = (y: number) => Math.atan(Math.sinh(y / degrees)) * degrees;
